@@ -1,16 +1,23 @@
 package org.firstinspires.ftc.teamcode;
 
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.DistanceSensor;
+import com.qualcomm.robotcore.hardware.IMU;
 import com.qualcomm.robotcore.hardware.NormalizedColorSensor;
 import com.qualcomm.robotcore.hardware.NormalizedRGBA;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import org.firstinspires.ftc.teamcode.mechanisms.MecanumDrive;
 
 @TeleOp
 public class BiobuzzFlywheel extends OpMode {
@@ -20,7 +27,9 @@ public class BiobuzzFlywheel extends OpMode {
     private DcMotorEx flywheel;
     private DcMotorEx intake;
     private DcMotorEx transfer;
+    private DcMotorEx turret;
     double flywheelPower;
+    double flywheelVel;
     double targetVelocity;
     double ks,kv,kp;
     double flywheelError;
@@ -30,11 +39,28 @@ public class BiobuzzFlywheel extends OpMode {
     String ballType;
     boolean ballIsThere;
     ElapsedTime ballTimer = new ElapsedTime();
+    double forward,strafe,rotate;
+    GoBildaPinpointDriver pinpoint;
+    MecanumDrive drive = new MecanumDrive();
+    private IMU imu;
     @Override
     public void init(){
         flywheel_servo = hardwareMap.get(Servo.class, "flywheel_servo");
 
         servoPos = 0;
+
+        drive.init(hardwareMap);
+
+        imu = hardwareMap.get(IMU.class,"imu");
+        RevHubOrientationOnRobot RevOrientation = new RevHubOrientationOnRobot( //defines paramaters for IMU. Logo direction and USB
+                RevHubOrientationOnRobot.LogoFacingDirection.UP,
+                RevHubOrientationOnRobot.UsbFacingDirection.LEFT);
+
+
+
+        imu.initialize(new IMU.Parameters(RevOrientation));
+
+        imu.resetYaw();
 
         flywheel = hardwareMap.get(DcMotorEx.class,"flywheel");
         flywheel.setMode(DcMotorEx.RunMode.RUN_USING_ENCODER);
@@ -48,11 +74,15 @@ public class BiobuzzFlywheel extends OpMode {
         transfer.setMode(DcMotorEx.RunMode.RUN_WITHOUT_ENCODER);
         transfer.setDirection(DcMotorEx.Direction.FORWARD);
 
+        turret = hardwareMap.get(DcMotorEx.class,"turret");
+        turret.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+        turret.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        turret.setDirection(DcMotorSimple.Direction.FORWARD);
+
         color_sensor = hardwareMap.get(NormalizedColorSensor.class,"color_sensor");
         color_sensor.setGain(2.0f); //intensifies low reading. f is for float. setgain takes float, not double.
 
         distance_sensor = hardwareMap.get(DistanceSensor.class, "color_sensor");
-
 
         flywheelPower = 0.8;
 
@@ -66,6 +96,16 @@ public class BiobuzzFlywheel extends OpMode {
     }
     @Override
     public void loop() {
+
+        telemetry.update();
+
+
+        forward = gamepad1.left_stick_y;
+        strafe = -gamepad1.left_stick_x;
+        rotate = -gamepad1.right_stick_x;
+
+        drive.driveFieldRelative(forward, strafe, rotate,imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS));
+
         if (gamepad1.aWasPressed()) { //change these controls next bc ts bs
             servoPos = 0.1;
         }
@@ -96,7 +136,8 @@ public class BiobuzzFlywheel extends OpMode {
         ks = 0.00075;
         kv = 0.000425;
         kp = 0.001;
-        flywheelError = targetVelocity - flywheel.getVelocity();
+        flywheelVel = -flywheel.getVelocity();
+        flywheelError = targetVelocity - flywheelVel;
         flywheel.setPower(ks + kv*targetVelocity + kp*flywheelError);
         flywheel_servo.setPosition(servoPos);
 
@@ -133,14 +174,12 @@ public class BiobuzzFlywheel extends OpMode {
         telemetry.addData("Ball is There",ballIsThere);
 
         telemetry.addData("flywheelpower",flywheelPower);
-        telemetry.addData("flywheelvel",flywheel.getVelocity());
+        telemetry.addData("flywheelvel",flywheelVel);
         telemetry.addData("targetvel",targetVelocity);
-        telemetry.addData("pos",servoPos);
+        telemetry.addData("servopos",servoPos);
 
-        telemetry.addData("right bumper", gamepad1.right_bumper);
-        telemetry.addData("right trigger", gamepad1.right_trigger_pressed);
-
-
+        turret.setPower(gamepad1.left_stick_y);
+        telemetry.addData("Relative Turret Angle",turret.getCurrentPosition());
 
 
 
